@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>이온 결합 시뮬레이션</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+    min-height: 100vh;
+    font-family: 'Segoe UI', sans-serif;
+    color: white;
+    overflow-x: hidden;
+  }
+
+  h1 {
+    text-align: center;
+    padding: 20px;
+    font-size: 1.8rem;
+    color: #a8edea;
+    text-shadow: 0 0 20px #a8edea88;
+    letter-spacing: 2px;
+  }
+
+  .btn-area {
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    padding: 10px 0 20px;
+    flex-wrap: wrap;
+  }
+
+  .compound-btn {
+    padding: 12px 28px;
+    font-size: 1rem;
+    font-weight: bold;
+    border: none;
+    border-radius: 30px;
+    cursor: pointer;
+    transition: transform .2s, box-shadow .2s;
+    letter-spacing: 1px;
+  }
+  .compound-btn:hover { transform: translateY(-3px); box-shadow: 0 8px 20px #0007; }
+  .compound-btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+
+  #btn-nacl { background: linear-gradient(90deg,#f7971e,#ffd200); color:#333; }
+  #btn-cao  { background: linear-gradient(90deg,#56ab2f,#a8e063); color:#333; }
+  #btn-feo  { background: linear-gradient(90deg,#cb2d3e,#ef473a); color:#fff; }
+
+  /* ── 시뮬레이션 전체 래퍼 ── */
+  #sim-wrapper {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* 원자 두 개 + 오버레이 캔버스를 같은 레이어에 배치 */
+  #sim-stage {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 60px;
+    padding: 20px 0;
+    flex-wrap: nowrap;
+  }
+
+  .atom-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+  }
+
+  .atom-label {
+    font-size: 1.1rem;
+    font-weight: bold;
+    color: #ffe;
+    letter-spacing: 1px;
+  }
+
+  /* 원자 캔버스 크기 */
+  .orbit-canvas {
+    border-radius: 50%;
+    background: transparent;
+    display: block;
+  }
+
+  /* 이온 기호: 캔버스 아래에 별도 텍스트 */
+  .ion-symbol-label {
+    font-size: 1.3rem;
+    font-weight: bold;
+    color: #ffd700;
+    text-shadow: 0 0 12px #ffd70099;
+    min-height: 26px;
+    letter-spacing: 1px;
+    opacity: 0;
+    transition: opacity .6s;
+  }
+
+  /* 오버레이 캔버스: 두 원자 사이를 가로질러 전자 이동을 그림 */
+  #overlay-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+  }
+
+  #arrow-label {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 1rem;
+    color: #ffd700;
+    text-align: center;
+    opacity: 0;
+    transition: opacity .5s;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #status-msg {
+    text-align: center;
+    font-size: 1rem;
+    color: #cdf;
+    min-height: 28px;
+    padding: 6px 0;
+    letter-spacing: 1px;
+  }
+
+  #result-area {
+    text-align: center;
+    padding: 16px 0 30px;
+    opacity: 0;
+    transition: opacity 1s;
+  }
+  #result-text {
+    font-size: 2rem;
+    letter-spacing: 4px;
+    color: #ffd700;
+    text-shadow: 0 0 20px #ffd70088;
+  }
+  #result-sub {
+    margin-top: 8px;
+    font-size: 1rem;
+    color: #aef;
+  }
+  .glow-box {
+    display: inline-block;
+    padding: 16px 40px;
+    border: 2px solid #ffd700;
+    border-radius: 20px;
+    box-shadow: 0 0 30px #ffd70055, inset 0 0 30px #ffd70011;
+    background: rgba(255,215,0,.08);
+  }
+</style>
+</head>
+<body>
+
+<h1>⚛️ 이온 결합 시뮬레이션</h1>
+
+<div class="btn-area">
+  <button class="compound-btn" id="btn-nacl" onclick="startSim('NaCl')">염화나트륨 (NaCl)</button>
+  <button class="compound-btn" id="btn-cao"  onclick="startSim('CaO')">산화칼슘 (CaO)</button>
+  <button class="compound-btn" id="btn-feo"  onclick="startSim('FeO')">산화철 (FeO)</button>
+</div>
+
+<p id="status-msg">위 버튼을 눌러 이온 결합을 확인해보세요!</p>
+
+<div id="sim-wrapper">
+  <div id="sim-stage">
+    <!-- 왼쪽 원자 -->
+    <div class="atom-card" id="card-left">
+      <div class="atom-label" id="label-left">-</div>
+      <canvas class="orbit-canvas" id="canvas-left" width="210" height="210"></canvas>
+      <div class="ion-symbol-label" id="ion-label-left"></div>
+    </div>
+
+    <!-- 가운데 여백 (오버레이 기준) -->
+    <div style="width:80px; position:relative;" id="center-gap">
+      <div id="arrow-label">전자 이동</div>
+    </div>
+
+    <!-- 오른쪽 원자 -->
+    <div class="atom-card" id="card-right">
+      <div class="atom-label" id="label-right">-</div>
+      <canvas class="orbit-canvas" id="canvas-right" width="210" height="210"></canvas>
+      <div class="ion-symbol-label" id="ion-label-right"></div>
+    </div>
+
+    <!-- 전자 이동 오버레이 캔버스 (JS로 크기/위치 세팅) -->
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+</div>
+
+<div id="result-area">
+  <div class="glow-box">
+    <div id="result-text"></div>
+    <div id="result-sub"></div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════
+   데이터
+════════════════════════════════════════ */
+const COMPOUNDS = {
+  NaCl: {
+    left: {
+      symbol:'Na', name:'나트륨', color:'#f7971e',
+      shells:[2,8,1],
+      ionShells:[2,8],
+      ionSymbol:'Na⁺', electrons:1, loseGain:'잃음'
+    },
+    right: {
+      symbol:'Cl', name:'염소', color:'#56c8d8',
+      shells:[2,8,7],
+      ionShells:[2,8,8],
+      ionSymbol:'Cl⁻', electrons:1, loseGain:'얻음'
+    },
+    formula:'NaCl', name:'염화나트륨',
+    desc:'Na⁺ + Cl⁻  →  NaCl  (소금!)'
+  },
+  CaO: {
+    left: {
+      symbol:'Ca', name:'칼슘', color:'#a8e063',
+      shells:[2,8,8,2],
+      ionShells:[2,8,8],
+      ionSymbol:'Ca²⁺', electrons:2, loseGain:'잃음'
+    },
+    right: {
+      symbol:'O', name:'산소', color:'#ef473a',
+      shells:[2,6],
+      ionShells:[2,8],
+      ionSymbol:'O²⁻', electrons:2, loseGain:'얻음'
+    },
+    formula:'CaO', name:'산화칼슘',
+    desc:'Ca²⁺ + O²⁻  →  CaO  (생석회!)'
+  },
+  FeO: {
+    left: {
+      symbol:'Fe', name:'철', color:'#cb2d3e',
+      shells:[2,8,14,2],
+      ionShells:[2,8,14],
+      ionSymbol:'Fe²⁺', electrons:2, loseGain:'잃음'
+    },
+    right: {
+      symbol:'O', name:'산소', color:'#ef473a',
+      shells:[2,6],
+      ionShells:[2,8],
+      ionSymbol:'O²⁻', electrons:2, loseGain:'얻음'
+    },
+    formula:'FeO', name:'산화철(Ⅱ)',
+    desc:'Fe²⁺ + O²⁻  →  FeO  (산화철!)'
+  }
+};
+
+/* ════════════════════════════════════════
+   유틸
+════════════════════════════════════════ */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let animRunning = false;
+
+/* ── 껍질 반지름 계산 ── */
+function shellRadius(si, totalShells, canvasSize) {
+  const maxR = canvasSize / 2 - 12;
+  const minR = 32;
+  if (totalShells === 1) return minR;
+  return minR + (maxR - minR) * (si / (totalShells - 1));
+}
+
+/* ── 전자 위치 계산 (i번째 전자, 전체 count개) ── */
+function electronPos(cx, cy, r, i, count) {
+  const angle = (2 * Math.PI / count) * i - Math.PI / 2;
+  return {
+    x: cx + r * Math.cos(angle),
+    y: cy + r * Math.sin(angle)
+  };
+}
+
+/* ── 원자 그리기 ──
+   shells: 그릴 껍질 배열
+   highlightIdx: 하이라이트할 전자 인덱스 배열 (마지막 껍질 기준)
+   dimIdx: 반투명 처리할 전자 인덱스 배열 (이미 떠난 전자)
+*/
+function drawAtom(canvasId, data, shells, color, dimLastCount) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const cx = W / 2, cy = H / 2;
+  ctx.clearRect(0, 0, W, H);
+
+  const totalShells = shells.length;
+
+  // 핵
+  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
+  grad.addColorStop(0, '#fff');
+  grad.addColorStop(0.4, color);
+  grad.addColorStop(1, color + '88');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 14px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(data.symbol, cx, cy);
+
+  // 껍질 + 전자
+  shells.forEach((count, si) => {
+    const r = shellRadius(si, totalShells, W);
+
+    // 궤도 원
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 전자 그리기
+    const isLastShell = (si === shells.length - 1);
+    for (let i = 0; i < count; i++) {
+      const pos = electronPos(cx, cy, r, i, count);
+
+      // 마지막 껍질에서 dimLastCount개는 반투명 (떠난 자리)
+      let alpha = 1;
+      if (isLastShell && dimLastCount > 0 && i >= count - dimLastCount) {
+        alpha = 0.15;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe066';
+      ctx.shadowColor = '#ffe066';
+      ctx.shadowBlur = 10;
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+}
+
+/* ── 이온 상태 원자 그리기 (전자 색 변경) ── */
+function drawAtomIon(canvasId, data) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const cx = W / 2, cy = H / 2;
+  ctx.clearRect(0, 0, W, H);
+
+  const shells = data.ionShells;
+  const totalShells = shells.length;
+
+  // 핵
+  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
+  grad.addColorStop(0, '#fff');
+  grad.addColorStop(0.4, data.color);
+  grad.addColorStop(1, data.color + '88');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 14px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(data.symbol, cx, cy);
+
+  shells.forEach((count, si) => {
+    const r = shellRadius(si, totalShells, W);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    for (let i = 0; i < count; i++) {
+      const pos = electronPos(cx, cy, r, i, count);
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#7efff5';
+      ctx.shadowColor = '#7efff5';
+      ctx.shadowBlur = 10;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  });
+}
+
+/* ════════════════════════════════════════
+   오버레이 캔버스: 이동 중인 전자 그리기
+════════════════════════════════════════ */
+function setupOverlay() {
+  const stage    = document.getElementById('sim-stage');
+  const overlay  = document.getElementById('overlay-canvas');
+  const rect     = stage.getBoundingClientRect();
+  overlay.width  = stage.offsetWidth;
+  overlay.height = stage.offsetHeight;
+  overlay.style.width  = stage.offsetWidth  + 'px';
+  overlay.style.height = stage.offsetHeight + 'px';
+  overlay.style.top    = '0px';
+  overlay.style.left   = '0px';
+}
+
+function clearOverlay() {
+  const overlay = document.getElementById('overlay-canvas');
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+}
+
+/* 이동 전자 위치 계산:
+   startPos(절대 stage 기준) → endPos(절대 stage 기준) 사이를 progress 로 이동
+*/
+function getAbsPos(canvasId, data, electronIndexInLastShell, isSource) {
+  const canvas  = document.getElementById(canvasId);
+  const stage   = document.getElementById('sim-stage');
+  const cr = canvas.getBoundingClientRect();
+  const sr = stage.getBoundingClientRect();
+
+  const offsetX = cr.left - sr.left;
+  const offsetY = cr.top  - sr.top;
+
+  const shells = data.shells;
+  const W = canvas.width;
+  const cx = W / 2, cy = W / 2;
+
+  const si    = shells.length - 1;          // 마지막 껍질
+  const count = shells[si];
+  const r     = shellRadius(si, shells.length, W);
+
+  // 이동할 전자는 마지막 껍질의 마지막 몇 개
+  const idx = count - 1 - electronIndexInLastShell; // 역순
+  const pos = electronPos(cx, cy, r, idx, count);
+
+  return {
+    x: offsetX + pos.x,
+    y: offsetY + pos.y
+  };
+}
+
+function getTargetPos(canvasId, data, electronIndexInLastShell) {
+  const canvas = document.getElementById(canvasId);
+  const stage  = document.getElementById('sim-stage');
+  const cr = canvas.getBoundingClientRect();
+  const sr = stage.getBoundingClientRect();
+
+  const offsetX = cr.left - sr.left;
+  const offsetY = cr.top  - sr.top;
+
+  const ionShells = data.ionShells;
+  const W = canvas.width;
+  const cx = W / 2, cy = W / 2;
+
+  const si    = ionShells.length - 1;
+  const count = ionShells[si];
+  const r     = shellRadius(si, ionShells.length, W);
+
+  // 받는 전자: 원래 count에서 추가되는 자리
+  const baseCount = data.shells[si] || 0;
+  const idx = baseCount + electronIndexInLastShell;
+
+  const pos = electronPos(cx, cy, r, idx, count);
+  return {
+    x: offsetX + pos.x,
+    y: offsetY + pos.y
+  };
+}
+
+/* ════════════════════════════════════════
+   전자 이동 애니메이션 (실제 날아가는 효과)
+════════════════════════════════════════ */
+async function animateElectronTransfer(leftData, rightData, electronCount) {
+  setupOverlay();
+  const overlay = document.getElementById('overlay-canvas');
+  const ctx     = overlay.getContext('2d');
+  const FPS     = 60;
+  const DURATION = 1400; // ms
+  const frames   = Math.round((DURATION / 1000) * FPS);
+
+  // 전자별 출발/도착 위치 미리 계산
+  const paths = [];
+  for (let e = 0; e < electronCount; e++) {
+    const from = getAbsPos('canvas-left',  leftData,  e, true);
+    const to   = getTargetPos('canvas-right', rightData, e);
+    // 포물선 제어점 (위쪽으로 휘어짐)
+    const cpx = (from.x + to.x) / 2;
+    const cpy = Math.min(from.y, to.y) - 60 - e * 25;
+    paths.push({ from, to, cp: {x: cpx, y: cpy} });
+  }
+
+  // 왼쪽 원자: 전자가 출발한 자리를 흐리게
+  // 오른쪽 원자: 아직 원본 유지
+
+  for (let f = 0; f <= frames; f++) {
+    const t = f / frames;
+    const ease = t < 0.5 ? 2*t*t : -1+(4-2*t)*t; // easeInOut
+
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    // 왼쪽 원자: 이미 떠난 전자 자리 흐리게
+    drawAtom('canvas-left', leftData, leftData.shells, leftData.color, Math.round(ease * electronCount));
+
+    // 오른쪽 원자: 받는 중인 전자 (overlay 에서만 표현)
+    drawAtom('canvas-right', rightData, rightData.shells, rightData.color, 0);
+
+    // 날아가는 전자 그리기
+    paths.forEach((p, e) => {
+      // 각 전자에 약간의 딜레이
+      const delay = e * 0.12;
+      const localT = Math.max(0, Math.min(1, (ease - delay) / (1 - delay * electronCount)));
+
+      // Bezier 곡선 위치
+      const bx = (1-localT)*(1-localT)*p.from.x + 2*(1-localT)*localT*p.cp.x + localT*localT*p.to.x;
+      const by = (1-localT)*(1-localT)*p.from.y + 2*(1-localT)*localT*p.cp.y + localT*localT*p.to.y;
+
+      // 꼬리 효과
+      for (let tail = 0; tail < 6; tail++) {
+        const tLocal = Math.max(0, localT - tail * 0.04);
+        const tx2 = (1-tLocal)*(1-tLocal)*p.from.x + 2*(1-tLocal)*tLocal*p.cp.x + tLocal*tLocal*p.to.x;
+        const ty2 = (1-tLocal)*(1-tLocal)*p.from.y + 2*(1-tLocal)*tLocal*p.cp.y + tLocal*tLocal*p.to.y;
+        ctx.save();
+        ctx.globalAlpha = (1 - tail/6) * 0.5;
+        ctx.beginPath();
+        ctx.arc(tx2, ty2, 4 - tail*0.4, 0, Math.PI*2);
+        ctx.fillStyle = '#ffe066';
+        ctx.shadowColor = '#ffe066';
+        ctx.shadowBlur = 8;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 전자 본체
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx, by, 5.5, 0, Math.PI*2);
+      ctx.fillStyle = '#ffe066';
+      ctx.shadowColor = '#ffee00';
+      ctx.shadowBlur = 16;
+      ctx.fill();
+      ctx.restore();
+    });
+
+    await sleep(1000 / FPS);
+  }
+
+  clearOverlay();
+}
+
+/* ════════════════════════════════════════
+   메인 시뮬레이션
+════════════════════════════════════════ */
+async function startSim(key) {
+  if (animRunning) return;
+  animRunning = true;
+
+  document.querySelectorAll('.compound-btn').forEach(b => b.disabled = true);
+
+  const cmp = COMPOUNDS[key];
+  const L   = cmp.left;
+  const R   = cmp.right;
+
+  // UI 초기화
+  const statusEl  = document.getElementById('status-msg');
+  const resultEl  = document.getElementById('result-area');
+  const arrowEl   = document.getElementById('arrow-label');
+  const ionLabelL = document.getElementById('ion-label-left');
+  const ionLabelR = document.getElementById('ion-label-right');
+  const cardLeft  = document.getElementById('card-left');
+  const cardRight = document.getElementById('card-right');
+
+  resultEl.style.opacity  = '0';
+  arrowEl.style.opacity   = '0';
+  ionLabelL.style.opacity = '0';
+  ionLabelR.style.opacity = '0';
+  ionLabelL.textContent   = L.ionSymbol;
+  ionLabelR.textContent   = R.ionSymbol;
+
+  cardLeft.style.transition  = 'none';
+  cardRight.style.transition = 'none';
+  cardLeft.style.transform   = 'translateX(0)';
+  cardRight.style.transform  = 'translateX(0)';
+
+  document.getElementById('label-left').textContent  = `${L.name} (${L.symbol})`;
+  document.getElementById('label-right').textContent = `${R.name} (${R.symbol})`;
+
+  clearOverlay();
+
+  // ── STEP 1: 초기 원자 표시
+  statusEl.textContent = `⚛️  ${L.name}과 ${R.name} 원자의 전자 배치`;
+  drawAtom('canvas-left',  L, L.shells, L.color, 0);
+  drawAtom('canvas-right', R, R.shells, R.color, 0);
+  await sleep(1200);
+
+  // ── STEP 2: 전자 이동 안내
+  statusEl.textContent = `⚡  ${L.name}이 전자 ${L.electrons}개를 ${R.name}에게 넘겨줍니다!`;
+  arrowEl.style.opacity = '1';
+  await sleep(600);
+
+  // ── STEP 3: 전자 이동 애니메이션
+  await animateElectronTransfer(L, R, L.electrons);
+
+  arrowEl.style.opacity = '0';
+
+  // ── STEP 4: 이온화 완료 상태 그리기
+  statusEl.textContent = `✅  이온화 완료!  ${L.ionSymbol}  과  ${R.ionSymbol}  생성`;
+  drawAtomIon('canvas-left',  L);
+  drawAtomIon('canvas-right', R);
+
+  // 이온 기호 표시
+  ionLabelL.style.opacity = '1';
+  ionLabelR.style.opacity = '1';
+  await sleep(1000);
+
+  // ── STEP 5: 이온끼리 가까워짐
+  statusEl.textContent = `🔗  ${L.ionSymbol}과 ${R.ionSymbol}이 서로 끌어당깁니다...`;
+  cardLeft.style.transition  = 'transform 1.2s ease';
+  cardRight.style.transition = 'transform 1.2s ease';
+  cardLeft.style.transform   = 'translateX(50px)';
+  cardRight.style.transform  = 'translateX(-50px)';
+  await sleep(1400);
+
+  // ── STEP 6: 결과 표시
+  statusEl.textContent = `🎉  이온 결합 완성!  →  ${cmp.name} (${cmp.formula})`;
+  document.getElementById('result-text').textContent = cmp.formula;
+  document.getElementById('result-sub').textContent  = cmp.desc;
+  resultEl.style.opacity = '1';
+
+  await sleep(3500);
+
+  // ── 리셋
+  cardLeft.style.transition  = 'transform .8s ease';
+  cardRight.style.transition = 'transform .8s ease';
+  cardLeft.style.transform   = 'translateX(0)';
+  cardRight.style.transform  = 'translateX(0)';
+  await sleep(900);
+
+  document.querySelectorAll('.compound-btn').forEach(b => b.disabled = false);
+  animRunning = false;
+}
+</script>
+</body>
+</html>
